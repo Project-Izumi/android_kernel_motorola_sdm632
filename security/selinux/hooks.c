@@ -2313,8 +2313,25 @@ static int check_nnp_nosuid(const struct linux_binprm *bprm,
 		return 0; /* No change in credentials */
 
 	/*
-	 * The only transitions we permit under NNP or nosuid
-	 * are transitions to bounded SIDs, i.e. SIDs that are
+	 * Backport Android Common's process2 checks. When both constraints
+	 * apply, policy must grant both permissions. Retain the 4.9 bounded
+	 * transition fallback and its distinct errno values.
+	 */
+	if (security_policycap_supported(POLICYDB_CAPABILITY_NNP_NOSUID_TRANSITION)) {
+		u32 av = 0;
+
+		if (nnp)
+			av |= PROCESS2__NNP_TRANSITION;
+		if (nosuid)
+			av |= PROCESS2__NOSUID_TRANSITION;
+		rc = avc_has_perm(old_tsec->sid, new_tsec->sid,
+				  SECCLASS_PROCESS2, av, NULL);
+		if (!rc)
+			return 0;
+	}
+
+	/*
+	 * Also permit transitions to bounded SIDs, i.e. SIDs that are
 	 * guaranteed to only be allowed a subset of the permissions
 	 * of the current SID.
 	 */
