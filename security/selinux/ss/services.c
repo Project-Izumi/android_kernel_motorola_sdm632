@@ -87,6 +87,28 @@ int ss_initialized __aligned(0x1000) __attribute__((section(".bss_rtic")));
  */
 static u32 latest_granting;
 
+#ifdef CONFIG_KSU
+/* Called with sel_mutex held, after an in-place policy update. */
+void security_notify_inplace_change(void)
+{
+	unsigned long flags;
+	u32 seqno;
+
+	/* Use the same generation as security_compute_av(). */
+	write_lock_irqsave(&policy_rwlock, flags);
+	seqno = ++latest_granting;
+	write_unlock_irqrestore(&policy_rwlock, flags);
+
+	/* Callbacks and status page updates must run outside the spinlock. */
+	avc_ss_reset(seqno);
+	selnl_notify_policyload(seqno);
+	selinux_status_update_policyload(seqno);
+	selinux_netlbl_cache_invalidate();
+	selinux_xfrm_notify_policyload();
+}
+#endif
+
+
 /* Forward declaration. */
 static int context_struct_to_string(struct context *context, char **scontext,
 				    u32 *scontext_len);

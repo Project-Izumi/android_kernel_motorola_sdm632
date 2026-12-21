@@ -62,6 +62,17 @@ __setup("checkreqprot=", checkreqprot_setup);
 
 static DEFINE_MUTEX(sel_mutex);
 
+#ifdef CONFIG_KSU
+/* Serialize notifications with selinuxfs policy loads and boolean commits. */
+void selinux_notify_inplace_change(void)
+{
+	mutex_lock(&sel_mutex);
+	security_notify_inplace_change();
+	mutex_unlock(&sel_mutex);
+}
+#endif
+
+
 /* global data for booleans */
 static struct dentry *bool_dir;
 static int bool_num;
