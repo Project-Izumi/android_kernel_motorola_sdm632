@@ -18,6 +18,7 @@
 #ifndef _SELINUX_OBJSEC_H_
 #define _SELINUX_OBJSEC_H_
 
+#include <linux/cred.h>
 #include <linux/list.h>
 #include <linux/sched.h>
 #include <linux/fs.h>
@@ -136,5 +137,15 @@ struct bpf_security_struct {
 };
 
 extern unsigned int selinux_checkreqprot;
+
+static inline struct inode_security_struct *selinux_inode(const struct inode *inode)
+{
+	return inode->i_security;
+}
+
+static inline struct task_security_struct *selinux_cred(const struct cred *cred)
+{
+	return cred->security;
+}
 
 #endif /* _SELINUX_OBJSEC_H_ */

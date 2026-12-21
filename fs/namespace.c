@@ -1704,6 +1704,49 @@ static inline bool may_mandlock(void)
 }
 #endif
 
+static int check_umount_flags(int flags)
+{
+	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+		return -EINVAL;
+	if (!may_mount())
+		return -EPERM;
+	return 0;
+}
+
+static int can_umount(const struct path *path, int flags)
+{
+	struct mount *mnt = real_mount(path->mnt);
+
+	if (path->dentry != path->mnt->mnt_root || !check_mnt(mnt))
+		return -EINVAL;
+	if (mnt->mnt.mnt_flags & MNT_LOCKED) /* Check optimistically */
+		return -EINVAL;
+	if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+		return -EPERM;
+	return 0;
+}
+
+/* Consume both path references, including on validation failure. */
+static int finish_umount(struct path *path, int flags, int error)
+{
+	struct mount *mnt = real_mount(path->mnt);
+
+	if (!error)
+		error = can_umount(path, flags);
+	if (!error)
+		error = do_umount(mnt, flags);
+
+	/* path_put() would clear mnt_expiry_mark. */
+	dput(path->dentry);
+	mntput_no_expire(mnt);
+	return error;
+}
+
+int path_umount(struct path *path, int flags)
+{
+	return finish_umount(path, flags, check_umount_flags(flags));
+}
+
 /*
  * Now umount can handle mount points as well as block devices.
  * This is important for filesystems which use unnamed block devices.
@@ -1715,41 +1758,20 @@ static inline bool may_mandlock(void)
 SYSCALL_DEFINE2(umount, char __user *, name, int, flags)
 {
 	struct path path;
-	struct mount *mnt;
 	int retval;
 	int lookup_flags = 0;
 
-	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
-		return -EINVAL;
-
-	if (!may_mount())
-		return -EPERM;
-
+	/* Preserve rejection before pathname lookup on 4.9. */
+	retval = check_umount_flags(flags);
+	if (retval)
+		return retval;
 	if (!(flags & UMOUNT_NOFOLLOW))
 		lookup_flags |= LOOKUP_FOLLOW;
 
 	retval = user_path_mountpoint_at(AT_FDCWD, name, lookup_flags, &path);
 	if (retval)
-		goto out;
-	mnt = real_mount(path.mnt);
-	retval = -EINVAL;
-	if (path.dentry != path.mnt->mnt_root)
-		goto dput_and_out;
-	if (!check_mnt(mnt))
-		goto dput_and_out;
-	if (mnt->mnt.mnt_flags & MNT_LOCKED) /* Check optimistically */
-		goto dput_and_out;
-	retval = -EPERM;
-	if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
-		goto dput_and_out;
-
-	retval = do_umount(mnt, flags);
-dput_and_out:
-	/* we mustn't call path_put() as that would clear mnt_expiry_mark */
-	dput(path.dentry);
-	mntput_no_expire(mnt);
-out:
-	return retval;
+		return retval;
+	return finish_umount(&path, flags, 0);
 }
 
 #ifdef __ARCH_WANT_SYS_OLDUMOUNT

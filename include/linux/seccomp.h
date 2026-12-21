@@ -9,6 +9,7 @@
 #ifdef CONFIG_SECCOMP
 
 #include <linux/thread_info.h>
+#include <linux/atomic.h>
 #include <asm/seccomp.h>
 
 struct seccomp_filter;
@@ -17,6 +18,7 @@ struct seccomp_filter;
  *
  * @mode:  indicates one of the valid values above for controlled
  *         system calls available to a process.
+ * @filter_count: number of filters in the chain, including the leaf.
  * @filter: must always point to a valid seccomp-filter or NULL as it is
  *          accessed without locking during system call entry.
  *
@@ -25,6 +27,14 @@ struct seccomp_filter;
  */
 struct seccomp {
 	int mode;
+	/*
+	 * Ocean arm64 kABI: consume the four unused bytes before filter.
+	 * Keep the original public type for genksyms only on arm64.
+	 * copy_seccomp() checks this layout at build time.
+	 */
+#if !defined(CONFIG_ARM64) || !defined(__GENKSYMS__)
+	atomic_t filter_count;
+#endif
 	struct seccomp_filter *filter;
 };
 

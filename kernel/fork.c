@@ -529,6 +529,7 @@ static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
 	 * the usage counts on the error path calling free_task.
 	 */
 	tsk->seccomp.filter = NULL;
+	atomic_set(&tsk->seccomp.filter_count, 0);
 #endif
 
 	setup_thread_stack(tsk, orig);
@@ -1408,6 +1409,15 @@ static int copy_signal(unsigned long clone_flags, struct task_struct *tsk)
 static void copy_seccomp(struct task_struct *p)
 {
 #ifdef CONFIG_SECCOMP
+#ifdef CONFIG_ARM64
+	/* Preserve the factory module ABI, including the filter pointer. */
+	BUILD_BUG_ON(offsetof(struct seccomp, mode) != 0);
+	BUILD_BUG_ON(offsetof(struct seccomp, filter_count) != 4);
+	BUILD_BUG_ON(sizeof(atomic_t) != 4);
+	BUILD_BUG_ON(offsetof(struct seccomp, filter) != 8);
+	BUILD_BUG_ON(sizeof(struct seccomp) != 16);
+	BUILD_BUG_ON(__alignof__(struct seccomp) != 8);
+#endif
 	/*
 	 * Must be called with sighand->lock held, which is common to
 	 * all threads in the group. Holding cred_guard_mutex is not
